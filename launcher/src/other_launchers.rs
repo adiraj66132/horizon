@@ -130,7 +130,10 @@ fn loader_of_uid(uid: &str) -> Option<&'static str> {
     }
 }
 
-/// `key=value` of an INI file's lines, outside any section or in `[General]`.
+/// `key=value` of an INI file's lines, outside any section or in `[General]`, with
+/// QSettings' quoting read back: Prism and MultiMC (Qt) put a value that holds a
+/// comma, semicolon, equals sign or control character in double quotes and escape
+/// quotes, backslashes and control characters inside them (#32353).
 fn ini_value(text: &str, key: &str) -> Option<String> {
     let mut section = "";
     for line in text.lines().map(str::trim) {
@@ -143,11 +146,43 @@ fn ini_value(text: &str, key: &str) -> Option<String> {
         }
         if let Some((k, v)) = line.split_once('=') {
             if k.trim() == key {
-                return Some(v.trim().to_string());
+                return Some(qt_ini_value(v.trim()));
             }
         }
     }
     None
+}
+
+/// A QSettings INI value: quotes removed when the whole value is quoted, and its
+/// escapes (`\"`, `\\`, `\n`, ...) read back; anything else stays as written.
+fn qt_ini_value(raw: &str) -> String {
+    let Some(inner) = raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')) else {
+        return raw.to_string();
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let Some(escaped) = chars.next() else {
+            out.push('\\');
+            break;
+        };
+        out.push(match escaped {
+            '0' => '\0',
+            'a' => '\x07',
+            'b' => '\x08',
+            'f' => '\x0c',
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            'v' => '\x0b',
+            other => other,
+        });
+    }
+    out
 }
 
 /// One Prism or MultiMC instance folder.

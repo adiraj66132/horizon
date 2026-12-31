@@ -104,6 +104,28 @@ fn prism_and_multimc_instances() {
 }
 
 #[test]
+fn prism_instance_names_read_qt_quoting() {
+    let root = scratch("prism-quoting");
+    let make = |folder: &str, cfg: &str| {
+        let dir = root.join("instances").join(folder);
+        write(&dir.join("instance.cfg"), cfg);
+        write(
+            &dir.join("mmc-pack.json"),
+            &json!({"components": [{"uid": "net.minecraft", "version": "1.21.1"}]}).to_string(),
+        );
+        dir
+    };
+    let comma = make("a", "[General]\nname=\"Create, but cozy\"\n");
+    let escaped = make("b", "[General]\nname=\"Say \\\"hi\\\" \\\\ there\"\n");
+    let plain = make("c", "[General]\nname=Plain name\n");
+    let name = |dir: &Path| prism_instance(dir, "Prism Launcher").unwrap().name;
+    assert_eq!(name(&comma), "Create, but cozy");
+    assert_eq!(name(&escaped), "Say \"hi\" \\ there");
+    assert_eq!(name(&plain), "Plain name");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn official_launcher_profiles() {
     let root = scratch("official");
     let custom = root.join("custom");
