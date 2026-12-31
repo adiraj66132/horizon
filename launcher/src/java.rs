@@ -184,11 +184,9 @@ fn parent_homes(parents: &[PathBuf]) -> Vec<PathBuf> {
             }
         })
         .collect();
+    // Exact paths break natural ties so identical paths stay adjacent for dedup.
     homes.sort_by(|a, b| {
-        horizon_platform::prepare::java::natural_cmp(
-            b.to_string_lossy().as_ref(),
-            a.to_string_lossy().as_ref(),
-        )
+        horizon_platform::prepare::java::natural_path_cmp(b, a).then_with(|| b.cmp(a))
     });
     homes.dedup();
     homes

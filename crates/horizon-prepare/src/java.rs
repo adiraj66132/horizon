@@ -225,6 +225,29 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     a.len().cmp(&b.len())
 }
 
+/// Compares two paths component by component with [`natural_cmp`], so the path
+/// separator keeps folder names apart: `jdk-21.0.9/Contents/Home` comes before
+/// `jdk-21.0.9.1/Contents/Home` (the shorter version is the older one).
+pub fn natural_path_cmp(a: &Path, b: &Path) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut a = a.components();
+    let mut b = b.components();
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) => {
+                let ord = natural_cmp(
+                    x.as_os_str().to_string_lossy().as_ref(),
+                    y.as_os_str().to_string_lossy().as_ref(),
+                );
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (x, y) => return x.is_some().cmp(&y.is_some()),
+        }
+    }
+}
+
 /// The JDKs (folders with `bin/javac`) one level below `parents`; a macOS bundle's home is
 /// its `Contents/Home`. Those named for `major` come first, then the others newest name first.
 fn installed_jdks(parents: &[PathBuf], major: i64, tool: &str) -> Vec<PathBuf> {
@@ -250,10 +273,12 @@ fn installed_jdks(parents: &[PathBuf], major: i64, tool: &str) -> Vec<PathBuf> {
                 .any(|n| n == major.to_string())
         })
     };
+    // Exact paths break natural ties so identical paths stay adjacent for dedup.
     homes.sort_by(|a, b| {
         named(b)
             .cmp(&named(a))
-            .then_with(|| natural_cmp(b.to_string_lossy().as_ref(), a.to_string_lossy().as_ref()))
+            .then_with(|| natural_path_cmp(b, a))
+            .then_with(|| b.cmp(a))
     });
     homes.dedup();
     homes
@@ -735,6 +760,35 @@ mod tests {
                 parent.join("jdk-25.0.1.8-hotspot"),
                 parent.join("jdk-26.0.0-hotspot"),
                 parent.join("jdk-21.0.5.11-hotspot"),
+            ]
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn jdk_paths_compare_by_component_and_duplicates_dedup() {
+        let dir = std::env::temp_dir().join(format!(
+            "horizon-prepare-jdk-components-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let parent = dir.join("jvm");
+        // Bundles carry a `Contents/Home` suffix: comparing whole path strings
+        // would order 25.0.9 before 25.0.9.1 because `/` sorts after `.`.
+        for name in ["jdk-25.0.9", "jdk-25.0.9.1", "jdk-25.0.09"] {
+            let home = parent.join(name).join("Contents/Home");
+            fs::create_dir_all(home.join("bin")).unwrap();
+            fs::write(executable(&home.join("bin"), "javac"), b"").unwrap();
+        }
+        // The same parent twice: natural-equal names (`25.0.9`, `25.0.09`) still
+        // stay adjacent, so dedup removes the duplicates.
+        let found = installed_jdks(&[parent.clone(), parent.clone()], 25, "javac");
+        assert_eq!(
+            found,
+            [
+                parent.join("jdk-25.0.9.1").join("Contents/Home"),
+                parent.join("jdk-25.0.9").join("Contents/Home"),
+                parent.join("jdk-25.0.09").join("Contents/Home"),
             ]
         );
         fs::remove_dir_all(&dir).unwrap();
