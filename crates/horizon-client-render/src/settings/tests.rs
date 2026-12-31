@@ -19,6 +19,29 @@ fn better_grass_keeps_explicit_off_distinct_from_pack_default() {
 }
 
 #[test]
+fn mouse_wheel_sensitivity_keeps_every_log_step_after_a_save() {
+    for step in -200..=100 {
+        let mut s = Settings::default();
+        // What the slider gives the option at that step.
+        s.mouse_wheel_sensitivity = 10.0_f32.powf(step as f32 / 100.0);
+        let saved = s.serialize();
+        let expected = crate::options_file::log_mouse(step);
+        let stored =
+            crate::options_file::OptionsFile::parse(&saved).double("mouseWheelSensitivity");
+        assert_eq!(
+            crate::options_file::unlog_mouse(stored),
+            step,
+            "step {step} saved as {stored}"
+        );
+        assert_eq!(
+            Settings::parse(&saved).mouse_wheel_sensitivity,
+            expected as f32,
+            "step {step} read back"
+        );
+    }
+}
+
+#[test]
 fn the_narrator_reads_its_status_and_the_voice_under_master() {
     let s = Settings::parse("narrator:2\nsoundCategory_master:0.5\nsoundCategory_voice:0.5\n");
     assert_eq!(s.narrator(), horizon_narrator::Status::Chat);

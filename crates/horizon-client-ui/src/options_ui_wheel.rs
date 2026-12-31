@@ -22,10 +22,12 @@ pub(crate) fn slider_unsnapped(opt: Opt, held: bool, moved: Instant) -> bool {
 }
 /// `Options.unlogMouse`: the stored sensitivity as its hundredth-log step,
 /// -200..=100, which the `IntRange(-200, 100)` slider runs over (0.01 to 10.0).
+/// The value is an `f32`, so its log can sit a hair below the step
+/// (`0.01` gives -200.00000097): round to the step the value was made from.
 pub(crate) fn step(value: f32) -> f32 {
-    (value.max(1.0e-6).log10() * 100.0)
-        .floor()
-        .clamp(-200.0, 100.0)
+    ((f64::from(value).max(1.0e-6).log10() * 100.0)
+        .round()
+        .clamp(-200.0, 100.0)) as f32
 }
 /// `IntRange(-200, 100).toSliderValue`: the step over the slider's span.
 pub(crate) fn kind(value: f32) -> Kind {

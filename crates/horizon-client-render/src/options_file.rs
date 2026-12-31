@@ -304,8 +304,22 @@ fn double_range(v: f64, lo: f64, hi: f64) -> Option<f64> {
     // Double.compareTo: -0.0 sorts below 0.0 and NaN above everything.
     (v.total_cmp(&lo).is_ge() && v.total_cmp(&hi).is_le() && !v.is_nan()).then_some(v)
 }
-fn log_mouse(value: i32) -> f64 {
+pub(crate) fn log_mouse(value: i32) -> f64 {
     horizon_core::jmath::pow(10.0, f64::from(value) / 100.0)
+}
+/// `Options.unlogMouse`: the step at or below a stored sensitivity. Slider
+/// values are powers of ten computed in `f32` or `f64`, so their log can sit
+/// a few 1e-7 below the step (`0.01f32` gives -200.00000097): a value within
+/// that noise of a step is that step, not the one before it.
+pub(crate) fn unlog_mouse(value: f64) -> i32 {
+    let hundredths = horizon_core::jmath::log10(value) * 100.0;
+    let nearest = hundredths.round();
+    let step = if (hundredths - nearest).abs() < 1.0e-5 {
+        nearest
+    } else {
+        hundredths
+    };
+    floor_int(step)
 }
 fn unit_alt(json: &Json) -> Option<f64> {
     codec_double(json)
@@ -373,7 +387,7 @@ impl Spec {
             }
             (Spec::Fov, V::Int(x)) => (30..=110).contains(x).then(|| v.clone()),
             (Spec::WheelSensitivity, V::Double(x)) => {
-                let i = floor_int(horizon_core::jmath::log10(*x) * 100.0);
+                let i = unlog_mouse(*x);
                 (-200..=100).contains(&i).then(|| V::Double(log_mouse(i)))
             }
             (Spec::Unit, V::Double(x)) => (*x >= 0.0 && *x <= 1.0).then(|| v.clone()),

@@ -382,6 +382,20 @@ fn put_scaled(f: &mut OptionsFile, key: &str, v: f32, k: f64) {
         f.set(key, V::Double(snapped));
     }
 }
+/// The wheel sensitivity is an `f32` over a logarithmic step of 0.01 in
+/// `log10`, steps -200..=100. Save the double of its step: widening the `f32`
+/// directly can sit just below the step, so the validator's
+/// `floor(log10(x) * 100)` reads the step before it (0.01 comes back as 1.0
+/// after a restart, #32350). Save the exact double of its step.
+fn put_wheel(f: &mut OptionsFile, key: &str, v: f32) {
+    let step = (f64::from(v).max(1.0e-6).log10() * 100.0)
+        .round()
+        .clamp(-200.0, 100.0) as i32;
+    let exact = crate::options_file::log_mouse(step);
+    if exact != f.double(key) {
+        f.set(key, V::Double(exact));
+    }
+}
 fn put_i(f: &mut OptionsFile, key: &str, v: i32) {
     if v != f.int(key) {
         f.set(key, V::Int(v));
@@ -755,7 +769,7 @@ impl Settings {
         put_i(&mut f, "menuBackgroundBlurriness", self.menu_blur);
         put_b(&mut f, "invertXMouse", self.invert_x);
         put_b(&mut f, "invertYMouse", self.invert_y);
-        put_f(
+        put_wheel(
             &mut f,
             "mouseWheelSensitivity",
             self.mouse_wheel_sensitivity,
