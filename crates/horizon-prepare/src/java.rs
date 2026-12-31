@@ -192,6 +192,39 @@ fn jdk_parents() -> Vec<PathBuf> {
     parents
 }
 
+/// Compares two names the way a person reads them: a run of digits compares
+/// as a number, so `jdk-21.0.10` comes after `jdk-21.0.9` (#32357). Other
+/// bytes compare as text.
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn digits(s: &[u8]) -> usize {
+        s.iter().take_while(|c| c.is_ascii_digit()).count()
+    }
+    fn without_zeros(s: &[u8]) -> &[u8] {
+        &s[s.iter().take_while(|&&c| c == b'0').count()..]
+    }
+    let (mut a, mut b) = (a.as_bytes(), b.as_bytes());
+    while !a.is_empty() && !b.is_empty() {
+        if a[0].is_ascii_digit() && b[0].is_ascii_digit() {
+            let (an, bn) = (digits(a), digits(b));
+            let (a_num, b_num) = (without_zeros(&a[..an]), without_zeros(&b[..bn]));
+            let ord = a_num.len().cmp(&b_num.len()).then_with(|| a_num.cmp(b_num));
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            a = &a[an..];
+            b = &b[bn..];
+        } else {
+            if a[0] != b[0] {
+                return a[0].cmp(&b[0]);
+            }
+            a = &a[1..];
+            b = &b[1..];
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
 /// The JDKs (folders with `bin/javac`) one level below `parents`; a macOS bundle's home is
 /// its `Contents/Home`. Those named for `major` come first, then the others newest name first.
 fn installed_jdks(parents: &[PathBuf], major: i64, tool: &str) -> Vec<PathBuf> {
@@ -217,7 +250,11 @@ fn installed_jdks(parents: &[PathBuf], major: i64, tool: &str) -> Vec<PathBuf> {
                 .any(|n| n == major.to_string())
         })
     };
-    homes.sort_by(|a, b| named(b).cmp(&named(a)).then_with(|| b.cmp(a)));
+    homes.sort_by(|a, b| {
+        named(b)
+            .cmp(&named(a))
+            .then_with(|| natural_cmp(b.to_string_lossy().as_ref(), a.to_string_lossy().as_ref()))
+    });
     homes.dedup();
     homes
 }
@@ -667,6 +704,7 @@ mod tests {
         for jdk in [
             "jdk-21.0.5.11-hotspot",
             "jdk-25.0.1.8-hotspot",
+            "jdk-25.0.10.1-hotspot",
             "jdk-26.0.0-hotspot",
             "jre-25.0.1",
         ] {
@@ -693,6 +731,7 @@ mod tests {
             found,
             [
                 bundle,
+                parent.join("jdk-25.0.10.1-hotspot"),
                 parent.join("jdk-25.0.1.8-hotspot"),
                 parent.join("jdk-26.0.0-hotspot"),
                 parent.join("jdk-21.0.5.11-hotspot"),

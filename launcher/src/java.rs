@@ -184,7 +184,12 @@ fn parent_homes(parents: &[PathBuf]) -> Vec<PathBuf> {
             }
         })
         .collect();
-    homes.sort_by(|a, b| b.cmp(a));
+    homes.sort_by(|a, b| {
+        horizon_platform::prepare::java::natural_cmp(
+            b.to_string_lossy().as_ref(),
+            a.to_string_lossy().as_ref(),
+        )
+    });
     homes.dedup();
     homes
 }
