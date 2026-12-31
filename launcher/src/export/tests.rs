@@ -327,6 +327,27 @@ fn a_26_3_world_goes_without_its_players_folder_and_the_singleplayer_uuid() {
 }
 
 #[test]
+fn a_native_world_goes_without_the_singleplayer_uuid_in_its_horizon_level() {
+    let home = scratch("native-level");
+    let level = horizon_platform::world::world_storage::NATIVE_LEVEL;
+    put(&home.join("saves/New/level.dat"), &level_dat_26_3());
+    put(&home.join("saves/New").join(level), &level_dat_26_3());
+    let out = home.join("out/New.zip");
+    export(&home, "New", Format::Zip, &["New".into()], &[], &out).unwrap();
+    let entry = format!("saves/New/{level}");
+    let mut raw = Vec::new();
+    flate2::read::GzDecoder::new(&read(&out, &entry)[..])
+        .read_to_end(&mut raw)
+        .unwrap();
+    let (root, _) = nbt::read_named(&raw, Limits::default()).unwrap();
+    let Some(Tag::Compound(data)) = root.tag.get("Data") else {
+        panic!("no Data")
+    };
+    assert!(data.get(&"singleplayer_uuid".into()).is_none(), "{entry}");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
 fn an_mrpack_lists_what_modrinth_serves_and_carries_the_rest() {
     let home = home("mrpack");
     let linked = linkable(&home, &served);

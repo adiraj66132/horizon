@@ -4,9 +4,9 @@
 //!
 //! Only what makes the instance goes in, from a fixed list ([`FILES`], [`FOLDERS`]): never logs,
 //! screenshots, backups, caches, or anything tied to the player's account. A world goes without
-//! its per-player files (`players/`, `playerdata/`, `stats/`, `advancements/`) and its level.dat
-//! and level.dat_old without the player's UUID; options.txt and servers.dat go without the
-//! servers the player typed in Direct Connection.
+//! its per-player files (`players/`, `playerdata/`, `stats/`, `advancements/`) and its level files
+//! (`level.dat`, `level.dat_old`, `level.horizon.dat`) without the player's UUID; options.txt and
+//! servers.dat go without the servers the player typed in Direct Connection.
 //!
 //! In a `.mrpack`, a resource pack the browser installed from Modrinth, still the same file, is
 //! listed by its download (`files`, with its SHA-1 and SHA-512) instead of being copied; the
@@ -187,13 +187,17 @@ fn write(
         Format::Zip => "",
     };
     for (rel, file) in files {
-        let bytes = match rel.as_str() {
-            rel if rel.ends_with("/level.dat") || rel.ends_with("/level.dat_old") => {
-                shareable_level(file)?
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        let is_level = matches!(name, "level.dat" | "level.dat_old")
+            || name == horizon_platform::world::world_storage::NATIVE_LEVEL;
+        let bytes = if is_level {
+            shareable_level(file)?
+        } else {
+            match rel.as_str() {
+                "options.txt" => shareable_options(file)?,
+                "servers.dat" => shareable_servers(file)?,
+                _ => fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?,
             }
-            "options.txt" => shareable_options(file)?,
-            "servers.dat" => shareable_servers(file)?,
-            _ => fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?,
         };
         zip.start_file(format!("{prefix}{rel}"), options)
             .map_err(|e| e.to_string())?;
@@ -349,8 +353,9 @@ fn shareable_servers(file: &Path) -> Result<Vec<u8>, String> {
     crate::server_list::List::load(file.parent().unwrap_or(Path::new(""))).shown_file()
 }
 
-/// A world's level.dat without the player's UUID (`Data.Player.UUID`, and `Data.singleplayer_uuid`
-/// that 26.3 keeps instead); unreadable, it goes as it is.
+/// A world's level file (`level.dat`, `level.dat_old` or `level.horizon.dat`) without the
+/// player's UUID (`Data.Player.UUID`, and `Data.singleplayer_uuid` that 26.3 keeps instead);
+/// unreadable, it goes as it is.
 fn shareable_level(file: &Path) -> Result<Vec<u8>, String> {
     let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let mut raw = Vec::new();
